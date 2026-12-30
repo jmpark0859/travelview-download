@@ -1,0 +1,160 @@
+name: TravelView NEW V3.15 public APK verified release
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/travelview-v315-public-apk.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: travelview-public-release
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository == 'jmpark0859/travelview-download' && github.event.repository.private == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: jmpark0859/travelview-download
+      BASE_TAG: new-v3.14
+      TAG: new-v3.15
+      BASE_NAME: TravelView_Walk_NEW_V3.14.apk
+      APK_NAME: TravelView_Walk_NEW_V3.15.apk
+      EXPECT_BASE: cf77c51aafe4a5bc070d3330b73046b9882dc06024471e4504875669ddb07f40
+      EXPECT_SHA: 8482cb23cd1d49911817e5cb46f8e7f87bc5ebd69be3c737da0c8cdde8ba4779
+      EXPECT_DELTA: f23b7e6afa5ece14a47b5882c8599dde1a7268928fcdb913c5aacd1d31c54730
+      EXPECT_SIGNER: f34bb1161d93e3ad35874a91ff6d2e9d1e5a82c75aa18ae341fa2c0be1df1f30
+      DELTA_BLOB: 38a398700a2bb2446934bb062804ca2acbec67e3
+    steps:
+      - name: Check repository and current public version without downgrading
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$REPO" --jq .private)" = false
+          latest="$(gh api "repos/$REPO/releases/latest" --jq .tag_name)"
+          [[ "$latest" == "$BASE_TAG" || "$latest" == "$TAG" ]]
+          gh api --paginate "repos/$REPO/releases?per_page=100" | jq -s 'add // []' > /tmp/tv-all-releases.json
+          python3 - <<'PY'
+          import json,re,os
+          tags=[]
+          for rel in json.load(open('/tmp/tv-all-releases.json')):
+              if rel['draft'] or rel['prerelease']: continue
+              m=re.fullmatch(r'(?:new-v|v)?(2|3)\.(\d{1,2})',rel['tag_name'])
+              assert m, 'Unrecognized public tag; refusing possible downgrade'
+              tags.append((int(m[1])*100+int(m[2]),rel['tag_name']))
+          assert tags and max(tags)[0] <= 315
+          assert all(code!=315 or tag==os.environ['TAG'] for code,tag in tags)
+          PY
+      - name: Reconstruct exact signed APK from public baseline and APK binary delta
+        shell: bash
+        run: |
+          set -euo pipefail
+          work=/tmp/tv315
+          mkdir -p "$work"
+          curl --fail --location --retry 3 --silent --show-error "https://github.com/$REPO/releases/download/$BASE_TAG/$BASE_NAME" -o "$work/$BASE_NAME"
+          echo "$EXPECT_BASE  $work/$BASE_NAME" | sha256sum -c -
+          gh api "repos/$REPO/git/blobs/$DELTA_BLOB" --jq .content | base64 -d > "$work/delta.zip"
+          echo "$EXPECT_DELTA  $work/delta.zip" | sha256sum -c -
+          python3 - <<'PY'
+          import hashlib,json,os,pathlib,zipfile
+          w=pathlib.Path('/tmp/tv315')
+          base=(w/os.environ['BASE_NAME']).read_bytes()
+          sha=lambda b:hashlib.sha256(b).hexdigest()
+          with zipfile.ZipFile(w/'delta.zip') as z:
+              assert set(z.namelist())=={'manifest.json','literal.bin'}
+              assert all(i.file_size<=100*1024*1024 for i in z.infolist())
+              m=json.loads(z.read('manifest.json'))
+              lit=z.read('literal.bin')
+          assert m['format']==1 and sha(base)==m['baseSha256']==os.environ['EXPECT_BASE']
+          assert len(lit)==m['literalBytes'] and m['targetBytes']==20414374
+          out=bytearray()
+          for kind,start,n in m['ops']:
+              assert kind in ('base','literal')
+              src=base if kind=='base' else lit
+              assert isinstance(start,int) and isinstance(n,int) and 0<=start<=start+n<=len(src)
+              assert len(out)+n<=m['targetBytes']
+              out.extend(src[start:start+n])
+          assert len(out)==m['targetBytes'] and sha(out)==m['targetSha256']==os.environ['EXPECT_SHA']
+          dest=w/os.environ['APK_NAME']; dest.write_bytes(out)
+          with zipfile.ZipFile(dest) as z: assert z.testzip() is None
+          print('PASS: reconstructed exact V3.15 candidate')
+          PY
+          echo "$EXPECT_SHA  $work/$APK_NAME" | sha256sum -c -
+      - name: Verify Android ID, version, existing signature and file alignment
+        shell: bash
+        run: |
+          set -euo pipefail
+          work=/tmp/tv315
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          signer="$(find "$sdk/build-tools" -maxdepth 2 -type f -name apksigner | sort -V | tail -1)"
+          [[ -x "$signer" ]]
+          bt="$(dirname "$signer")"
+          for file in "$work/$BASE_NAME" "$work/$APK_NAME"; do
+            "$signer" verify --verbose --print-certs "$file" | tee "$file.signer.txt"
+            grep -Fx "Signer #1 certificate SHA-256 digest: $EXPECT_SIGNER" "$file.signer.txt"
+            "$bt/zipalign" -c 4 "$file"
+          done
+          "$bt/aapt" dump badging "$work/$APK_NAME" > "$work/badging.txt"
+          grep -F "package: name='kr.travelview.walknew' versionCode='415' versionName='3.15'" "$work/badging.txt"
+          echo "PASS: package, signer, version and alignment"
+      - name: Create draft, verify asset, then publish and test anonymous download
+        shell: bash
+        run: |
+          set -euo pipefail
+          work=/tmp/tv315
+          apk="$work/$APK_NAME"
+          notes="$work/notes.md"
+          cat > "$notes" <<'NOTES'
+          **🌿 TRAVEL VIEW 산책여권**
+          
+          건강한 걷기, 즐거운 여행, 재미있는 일상!
+          
+          👟 만보기와 운동 기록  
+          📍 내 주변 관광지와 산책 장소 찾기  
+          🎁 포인트 모으기  
+          📕 나만의 여행 여권  
+          🎮 다양한 게임  
+          🐶 귀여운 캐릭터 키우기
+          
+          매일 반복되는 산책을 특별한 여행으로 만들어 보세요.  
+          오늘부터 산책여권과 함께 걸어보세요!
+          
+          #산책여권 #만보기 #걷기운동 #국내여행 #앱테크 #건강관리 #산책
+          
+          📱 안드로이드 무료 앱 다운로드  
+           apk 파일만 다운받아 설치하세요. ^^
+          NOTES
+          latest="$(gh api "repos/$REPO/releases/latest" --jq .tag_name)"
+          [[ "$latest" == "$BASE_TAG" || "$latest" == "$TAG" ]]
+          if ! gh release view "$TAG" -R "$REPO" >/dev/null 2>&1; then
+            [[ "$latest" == "$BASE_TAG" ]]
+            gh release create "$TAG" -R "$REPO" --draft --target "$GITHUB_SHA" --title "TRAVEL VIEW 산책여권 NEW V3.15" --notes-file "$notes"
+          fi
+          isdraft="$(gh release view "$TAG" -R "$REPO" --json isDraft --jq .isDraft)"
+          count="$(gh release view "$TAG" -R "$REPO" --json assets --jq '.assets | length')"
+          if [[ "$count" == 0 && "$isdraft" == true ]]; then
+            gh release upload "$TAG" "$apk" -R "$REPO"
+          fi
+          gh release view "$TAG" -R "$REPO" --json assets --jq '.assets[].name' | grep -Fx "$APK_NAME"
+          [[ "$(gh release view "$TAG" -R "$REPO" --json assets --jq '.assets | length')" == 1 ]]
+          mkdir -p "$work/staged"
+          gh release download "$TAG" -R "$REPO" --pattern "$APK_NAME" -D "$work/staged"
+          cmp "$apk" "$work/staged/$APK_NAME"
+          if [[ "$isdraft" == true ]]; then
+            [[ "$(gh api "repos/$REPO/releases/latest" --jq .tag_name)" == "$BASE_TAG" ]]
+            gh release edit "$TAG" -R "$REPO" --notes-file "$notes" --draft=false --latest
+          fi
+          url="https://github.com/$REPO/releases/download/$TAG/$APK_NAME"
+          if ! curl --fail --location --silent --show-error --retry 3 "$url" -o "$work/public.apk" || ! cmp "$apk" "$work/public.apk"; then
+            if [[ "$isdraft" == true ]]; then
+              gh release edit "$TAG" -R "$REPO" --draft=true --latest=false || gh release delete "$TAG" -R "$REPO" --yes
+              gh release edit "$BASE_TAG" -R "$REPO" --latest
+            fi
+            echo "Anonymous download verification failed; prior stable release retained"
+            exit 1
+          fi
+          echo "$EXPECT_SHA  $work/public.apk" | sha256sum -c -
+          [[ "$(gh api "repos/$REPO/releases/latest" --jq .tag_name)" == "$TAG" ]]
+          echo "PASS: verified anonymous public APK $url SHA256=$EXPECT_SHA"
+          printf '### V3.15 published and anonymously verified\n\n%s\n\nPhysical installation not independently tested.\n' "$url" >> "$GITHUB_STEP_SUMMARY"
