@@ -1,0 +1,25 @@
+name: TravelView verified APK automatic publishing
+on:
+  push:
+    branches: [main]
+    paths: ['automation/candidate.json', '.github/workflows/travelview-auto-publish.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: travelview-public-release
+  cancel-in-progress: false
+jobs:
+  verify-and-publish:
+    if: github.repository == 'jmpark0859/travelview-download' && github.event.repository.private == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Load verified public-only release gate from this commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/contents/automation/public_publish.py?ref=$GITHUB_SHA" --jq .content | base64 -d > /tmp/travelview_public_publish.py
+          python3 /tmp/travelview_public_publish.py
