@@ -92,7 +92,9 @@ jobs:
           bt="$(dirname "$signer")"
           for file in "$work/$BASE_NAME" "$work/$APK_NAME"; do
             "$signer" verify --verbose --print-certs "$file" | tee "$file.signer.txt"
-            grep -Fx "Signer #1 certificate SHA-256 digest: $EXPECT_SIGNER" "$file.signer.txt"
+            actual="$(sed -nE 's/^.*certificate SHA-256 digest: ([0-9a-fA-F]{64})$/\1/p' "$file.signer.txt" | tr '[:upper:]' '[:lower:]' | sort -u)"
+            [[ "$actual" == "$EXPECT_SIGNER" ]]
+            echo "PASS: existing certificate SHA-256 $actual"
             "$bt/zipalign" -c 4 "$file"
           done
           "$bt/aapt" dump badging "$work/$APK_NAME" > "$work/badging.txt"
