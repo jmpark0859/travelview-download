@@ -3,20 +3,20 @@
   "mode": "publish",
   "gate": "passed-core-automated-regression",
   "base": {
-    "version": "3.50",
-    "sha256": "247942fcfcd48babc0768f7ab2ba3761228b4ed8067180ed7456bd243f281798",
-    "bytes": 22653189
-  },
-  "target": {
     "version": "3.51",
     "sha256": "d09ea3424e8e59fbe58f42cd3b0a72654376698566fc354da6a9f002c4cda749",
-    "bytes": 22649093,
-    "deltaSha256": "bfbcde6cc1080bd29a27a1378345467dc2dbca02f3cee257041188531c28c4cc",
+    "bytes": 22649093
+  },
+  "target": {
+    "version": "3.52",
+    "sha256": "fba5caa7fbef30f900e371e6151e6e837ef681b1bd0fb5c17860b0586679999a",
+    "bytes": 22653255,
+    "deltaSha256": "86d523d9857f72f4e91bdb3c0c6c6e8f0fb2a40a670c054f1f1e2b15b0c0a15a",
     "blobs": [
-      "ef7d5f6217db9039c0f6dc49a205c08942a43c67",
-      "ace4e42ed06a93f77c89ca4f8e5013ba41533aee"
+      "adb582f2ab9b67017ed3c0f672e3ac7802d008c8",
+      "6efdac7b6ed3eb5888cd821bb2f7b9dbb363f025"
     ],
-    "sourceSha256": "e0079521d1867d39ff7d4e9d3759e6b999ff002ed863e835e79d21be89750f96",
-    "qaSha256": "8f6596bc105296d81b727e873296b862c58cf097fd3799c7d27004c5f506daa9"
+    "sourceSha256": "07b429fa04b1feb7908f966c7a6f4060b5b5f53181602946ee07cda429bfbed0",
+    "qaSha256": "ad4507f45c26c522a8973ab7b5326714b9e1a3c9dd2e49f6ff32f86b5daf8e60"
   }
 }
